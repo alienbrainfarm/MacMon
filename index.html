@@ -190,6 +190,7 @@ function fmtBytes(b, dp = 1) {
   return b.toFixed(i === 0 ? 0 : dp) + ' ' + u[i];
 }
 const fmtRate = b => fmtBytes(b) + '/s';
+const fmtAxis = b => fmtBytes(b, 1).replace('.0 ', ' '); // 1.5 GB, 2 GB, 512 MB
 function fmtUptime(s) {
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return (d ? d + 'd ' : '') + h + 'h ' + m + 'm';
@@ -332,7 +333,7 @@ function render(latest) {
   drawChart($('diskChart'), [
     { values: hist.map(h => h.disk.read), color: css('--read') },
     { values: hist.map(h => h.disk.write), color: css('--write') },
-  ], { max: dMax, fmt: v => fmtBytes(v, 0) });
+  ], { max: dMax, fmt: fmtAxis });
   $('diskTotal').textContent = 'peak ' + fmtRate(Math.max(...hist.slice(-WINDOW).map(h => h.disk.read + h.disk.write)));
   const sp = latest.space;
   $('space').textContent = `${fmtBytes(sp.used, 0)} used · ${fmtBytes(sp.free, 0)} free`;
@@ -345,7 +346,7 @@ function render(latest) {
   drawChart($('netChart'), [
     { values: hist.map(h => h.net.rx), color: css('--rx') },
     { values: hist.map(h => h.net.tx), color: css('--tx') },
-  ], { max: nMax, fmt: v => fmtBytes(v, 0) });
+  ], { max: nMax, fmt: fmtAxis });
   $('netTotal').textContent = 'peak ' + fmtRate(Math.max(...hist.slice(-WINDOW).map(h => h.net.rx + h.net.tx)));
 
   // Processes
