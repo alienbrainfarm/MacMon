@@ -1,0 +1,12 @@
+# Build output (app/build.sh recreates it)
+app/build/
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Local tool settings
+.claude/

@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MacMon</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #12151c; --panel2: #171b24; --line: #232836;
+    --text: #e6e9f0; --muted: #8a92a6; --dim: #5b6377;
+    --cpu: #38d9c0; --sys: #ff7a59; --mem: #a78bfa; --gpu: #fbbf24;
+    --read: #4ade80; --write: #f472b6; --rx: #60a5fa; --tx: #f59e0b;
+    --app: #a78bfa; --wired: #f472b6; --comp: #fbbf24; --cache: #475569;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  .num { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  header { display: flex; align-items: center; gap: 24px; padding: 18px 24px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #10131a, var(--bg)); flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    background: conic-gradient(from 200deg, var(--cpu), var(--mem), var(--gpu), var(--cpu)); }
+  .logo::after { content: ""; width: 24px; height: 24px; border-radius: 6px; background: var(--bg); }
+  .brand h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .brand .sub { color: var(--muted); font-size: 12px; }
+  .chips { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  .chip b { display: block; font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .8px; font-weight: 600; }
+  .live { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; display: inline-block; margin-right: 6px;
+    box-shadow: 0 0 0 0 rgba(74,222,128,.6); animation: pulse 2s infinite; }
+  .live.off { background: #ef4444; animation: none; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 7px rgba(74,222,128,0); } 100% { box-shadow: 0 0 0 0 rgba(74,222,128,0); } }
+
+  main { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; padding: 20px 24px 28px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; min-width: 0; }
+  .span2 { grid-column: span 2; } .span3 { grid-column: span 3; } .span4 { grid-column: span 4; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr 1fr; } .span2, .span3, .span4 { grid-column: span 2; } .half { grid-column: span 1; } }
+  @media (max-width: 700px) { .half { grid-column: span 2; } }
+
+  .head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; gap: 10px; }
+  .title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.2px; font-weight: 650; }
+  .big { font-size: 30px; font-weight: 600; line-height: 1; }
+  .big small { font-size: 14px; color: var(--muted); margin-left: 2px; font-weight: 500; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .legend .num { color: var(--text); margin-left: 4px; }
+  canvas { width: 100%; display: block; }
+  .chart { height: 140px; } .chart.tall { height: 190px; }
+
+  .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; margin-top: 14px; }
+  .core { height: 62px; background: var(--panel2); border-radius: 6px; position: relative; overflow: hidden; border: 1px solid var(--line); }
+  .core .fill { position: absolute; left: 0; right: 0; bottom: 0; transition: height .6s ease, background .6s;
+    background: linear-gradient(0deg, rgba(56,217,192,.35), var(--cpu)); }
+  .core span { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font-size: 10px; color: #fff; text-shadow: 0 1px 2px #000; }
+  .core em { position: absolute; left: 0; right: 0; top: 3px; text-align: center; font-size: 9px; color: var(--dim); font-style: normal; }
+
+  .stack { display: flex; height: 22px; border-radius: 6px; overflow: hidden; background: var(--panel2); margin: 6px 0 10px; }
+  .stack div { transition: width .6s ease; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 12.5px; }
+  .kv .k { color: var(--muted); } .kv .k i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; margin-top: 6px; }
+  .bar div { height: 100%; border-radius: 4px; transition: width .6s; }
+  .sep { border-top: 1px solid var(--line); margin: 14px 0 12px; }
+
+  .ring { position: relative; width: 92px; height: 92px; flex: none; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .lbl { position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; font-weight: 600; }
+  .row { display: flex; gap: 16px; align-items: center; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--dim); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .8px; padding: 0 0 8px; }
+  td { padding: 5px 0; border-top: 1px solid var(--line); white-space: nowrap; }
+  td.name { max-width: 0; overflow: hidden; text-overflow: ellipsis; width: 60%; padding-right: 10px; }
+  th.r, td.r { text-align: right; }
+  td .mini { display: inline-block; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 8px; opacity: .8; }
+  .pid { color: var(--dim); font-size: 11px; margin-left: 6px; }
+  footer { color: var(--dim); font-size: 11px; text-align: center; padding: 0 0 18px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo"></div>
+    <div>
+      <h1 id="host">MacMon</h1>
+      <div class="sub" id="model">Connecting…</div>
+    </div>
+  </div>
+  <div class="chips">
+    <div class="chip"><b>Status</b><span class="live" id="live"></span><span id="status">live</span></div>
+    <div class="chip"><b>Uptime</b><span class="num" id="uptime">–</span></div>
+    <div class="chip"><b>Load avg</b><span class="num" id="load">–</span></div>
+    <div class="chip"><b>Processes</b><span class="num" id="pcount">–</span></div>
+  </div>
+</header>
+
+<main>
+  <!-- CPU -->
+  <section class="card span4">
+    <div class="head">
+      <span class="title">CPU</span>
+      <span class="big num" id="cpuTotal">–<small>%</small></span>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--cpu)"></i>User<span class="num" id="cpuUser">–</span></span>
+      <span><i style="background:var(--sys)"></i>System<span class="num" id="cpuSys">–</span></span>
+      <span id="coreInfo"></span>
+    </div>
+    <canvas class="chart tall" id="cpuChart"></canvas>
+    <div class="cores" id="cores"></div>
+  </section>
+
+  <!-- Memory -->
+  <section class="card span2">
+    <div class="head">
+      <span class="title">Memory</span>
+      <span class="big num" id="memUsed">–</span>
+    </div>
+    <div class="stack" id="memStack"></div>
+    <div class="kv" id="memKv"></div>
+    <div class="sep"></div>
+    <div class="head" style="margin-bottom:4px">
+      <span class="title">Memory pressure</span>
+      <span class="num" id="pressure">–</span>
+    </div>
+    <canvas class="chart" id="pressChart" style="height:80px"></canvas>
+    <div class="kv" style="margin-top:10px">
+      <span class="k">Swap used</span><span class="num" id="swap">–</span>
+    </div>
+  </section>
+
+  <!-- GPU -->
+  <section class="card span2 half">
+    <div class="head"><span class="title">GPU</span><span class="big num" id="gpuUtil">–<small>%</small></span></div>
+    <div class="legend">
+      <span>Renderer<span class="num" id="gpuRend">–</span></span>
+      <span>Tiler<span class="num" id="gpuTiler">–</span></span>
+      <span>Memory<span class="num" id="gpuMem">–</span></span>
+    </div>
+    <canvas class="chart" id="gpuChart"></canvas>
+  </section>
+
+  <!-- Disk -->
+  <section class="card span2 half">
+    <div class="head"><span class="title">Disk I/O</span><span class="num" id="diskTotal" style="color:var(--muted)">–</span></div>
+    <div class="legend">
+      <span><i style="background:var(--read)"></i>Read<span class="num" id="diskRead">–</span></span>
+      <span><i style="background:var(--write)"></i>Write<span class="num" id="diskWrite">–</span></span>
+    </div>
+    <canvas class="chart" id="diskChart"></canvas>
+    <div class="kv" style="margin-top:12px">
+      <span class="k">Macintosh HD</span><span class="num" id="space">–</span>
+    </div>
+    <div class="bar"><div id="spaceBar" style="background:linear-gradient(90deg,var(--read),var(--rx))"></div></div>
+  </section>
+
+  <!-- Network -->
+  <section class="card span2">
+    <div class="head"><span class="title">Network</span><span class="num" id="netTotal" style="color:var(--muted)">–</span></div>
+    <div class="legend">
+      <span><i style="background:var(--rx)"></i>In<span class="num" id="netRx">–</span></span>
+      <span><i style="background:var(--tx)"></i>Out<span class="num" id="netTx">–</span></span>
+    </div>
+    <canvas class="chart" id="netChart"></canvas>
+  </section>
+
+  <!-- Processes -->
+  <section class="card span3">
+    <div class="head"><span class="title">Top processes · CPU</span></div>
+    <table><thead><tr><th>Process</th><th class="r">CPU</th><th class="r">Memory</th></tr></thead><tbody id="pcpu"></tbody></table>
+  </section>
+  <section class="card span3">
+    <div class="head"><span class="title">Top processes · Memory</span></div>
+    <table><thead><tr><th>Process</th><th class="r">Memory</th><th class="r">CPU</th></tr></thead><tbody id="pmem"></tbody></table>
+  </section>
+</main>
+<footer>Updates every second · last 3 minutes shown · CPU % is share of all cores (process CPU is per core, so it can exceed 100%)</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const WINDOW = 180;
+let hist = [], info = null, lastT = 0, fails = 0;
+
+function fmtBytes(b, dp = 1) {
+  if (b == null) return '–';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return b.toFixed(i === 0 ? 0 : dp) + ' ' + u[i];
+}
+const fmtRate = b => fmtBytes(b) + '/s';
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + 'd ' : '') + h + 'h ' + m + 'm';
+}
+function niceMax(v) {
+  if (v <= 0) return 1024;
+  const p = Math.pow(2, Math.ceil(Math.log2(v * 1.15)));
+  return Math.max(p, 1024);
+}
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
+
+// Generic time-series chart. series: [{values, color}], opts: {max, stacked, fmt}
+function drawChart(canvas, series, opts) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const padL = 0, padR = 54, padT = 6, padB = 4;
+  const cw = w - padL - padR, ch = h - padT - padB;
+  const max = opts.max;
+  // grid
+  ctx.strokeStyle = css('--line'); ctx.lineWidth = 1; ctx.fillStyle = css('--dim');
+  ctx.font = '10px "SF Mono", ui-monospace, Menlo, monospace'; ctx.textBaseline = 'middle';
+  for (let i = 0; i <= 4; i++) {
+    const y = Math.round(padT + ch * i / 4) + .5;
+    ctx.setLineDash(i === 4 ? [] : [2, 4]);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + cw, y); ctx.stroke();
+    if (i < 4) ctx.fillText(opts.fmt(max * (4 - i) / 4), padL + cw + 8, y);
+  }
+  ctx.setLineDash([]);
+  const step = cw / (WINDOW - 1);
+  const base = new Array(WINDOW).fill(0);
+  series.forEach(s => {
+    const vals = s.values.slice(-WINDOW);
+    const off = WINDOW - vals.length;
+    const pts = vals.map((v, i) => {
+      const bottom = opts.stacked ? base[off + i] : 0;
+      const top = bottom + (v || 0);
+      if (opts.stacked) base[off + i] = top;
+      return [padL + (off + i) * step, padT + ch - Math.min(top, max) / max * ch, padT + ch - Math.min(bottom, max) / max * ch];
+    });
+    if (!pts.length) return;
+    const grad = ctx.createLinearGradient(0, padT, 0, padT + ch);
+    grad.addColorStop(0, hexA(s.color, .35)); grad.addColorStop(1, hexA(s.color, .02));
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(pts[i][0], pts[i][2]);
+    ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.strokeStyle = s.color; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.stroke();
+    const [lx, ly] = pts[pts.length - 1];
+    ctx.beginPath(); ctx.arc(lx, ly, 2.8, 0, 7); ctx.fillStyle = s.color; ctx.fill();
+  });
+}
+
+function setupCores(n) {
+  const wrap = $('cores'); wrap.innerHTML = '';
+  for (let i = 0; i < n; i++) {
+    wrap.insertAdjacentHTML('beforeend', `<div class="core"><em>${i + 1}</em><div class="fill" id="core${i}"></div><span class="num" id="corev${i}">0</span></div>`);
+  }
+}
+
+function heat(p) { // teal -> amber -> red
+  if (p < 50) return css('--cpu');
+  if (p < 80) return css('--gpu');
+  return '#ef4444';
+}
+
+function procRows(list, key, maxVal) {
+  return list.map(p => {
+    const a = key === 'cpu' ? p.cpu.toFixed(1) + '%' : fmtBytes(p.mem);
+    const b = key === 'cpu' ? fmtBytes(p.mem) : p.cpu.toFixed(1) + '%';
+    const v = key === 'cpu' ? p.cpu : p.mem;
+    const color = key === 'cpu' ? css('--cpu') : css('--mem');
+    const width = Math.max(2, Math.round(60 * v / (maxVal || 1)));
+    const name = p.name.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    return `<tr><td class="name" title="${name}">${name}<span class="pid num">${p.pid}</span></td>
+      <td class="r num"><span class="mini" style="width:${width}px;background:${color}"></span>${a}</td>
+      <td class="r num" style="color:var(--muted)">${b}</td></tr>`;
+  }).join('');
+}
+
+function render(latest) {
+  if (!latest || !latest.cpu) return;
+  const c = latest.cpu, m = latest.mem, g = latest.gpu;
+
+  // header
+  if (info && info.boot) $('uptime').textContent = fmtUptime(Date.now() / 1000 - info.boot);
+  $('load').textContent = latest.load.map(x => x.toFixed(2)).join('  ');
+  $('pcount').textContent = latest.procs.count;
+
+  // CPU
+  $('cpuTotal').innerHTML = Math.round(c.total) + '<small>%</small>';
+  $('cpuUser').textContent = c.user.toFixed(1) + '%';
+  $('cpuSys').textContent = c.system.toFixed(1) + '%';
+  drawChart($('cpuChart'), [
+    { values: hist.map(h => h.cpu.system), color: css('--sys') },
+    { values: hist.map(h => h.cpu.user), color: css('--cpu') },
+  ], { max: 100, stacked: true, fmt: v => v + '%' });
+  c.cores.forEach((p, i) => {
+    const f = $('core' + i); if (!f) return;
+    f.style.height = p + '%';
+    f.style.background = `linear-gradient(0deg, ${hexA(heat(p), .3)}, ${heat(p)})`;
+    $('corev' + i).textContent = Math.round(p);
+  });
+
+  // Memory
+  $('memUsed').innerHTML = fmtBytes(m.used, 1).replace(' ', '<small>') + '</small><small> / ' + fmtBytes(m.total, 0) + '</small>';
+  const parts = [
+    ['App', m.app, '--app'], ['Wired', m.wired, '--wired'], ['Compressed', m.compressed, '--comp'],
+    ['Cached files', m.cached, '--cache'], ['Free', m.free, null],
+  ];
+  $('memStack').innerHTML = parts.filter(p => p[2]).map(p =>
+    `<div title="${p[0]}" style="width:${100 * p[1] / m.total}%;background:var(${p[2]})"></div>`).join('');
+  $('memKv').innerHTML = parts.map(p =>
+    `<span class="k"><i style="background:${p[2] ? 'var(' + p[2] + ')' : 'var(--panel2)'};${p[2] ? '' : 'border:1px solid var(--line)'}"></i>${p[0]}</span><span class="num">${fmtBytes(p[1])}</span>`).join('');
+  const pr = m.pressure;
+  const prColor = pr == null ? css('--muted') : pr < 50 ? css('--read') : pr < 80 ? css('--gpu') : '#ef4444';
+  $('pressure').innerHTML = pr == null ? '–' : `<span style="color:${prColor}">${pr}%</span>`;
+  drawChart($('pressChart'), [{ values: hist.map(h => h.mem.pressure || 0), color: prColor }], { max: 100, fmt: v => v + '%' });
+  $('swap').textContent = fmtBytes(m.swap_used) + (m.swap_total ? ' of ' + fmtBytes(m.swap_total) : '');
+
+  // GPU
+  $('gpuUtil').innerHTML = (g.util ?? '–') + '<small>%</small>';
+  $('gpuRend').textContent = g.renderer != null ? g.renderer + '%' : '–';
+  $('gpuTiler').textContent = g.tiler != null ? g.tiler + '%' : '–';
+  $('gpuMem').textContent = fmtBytes(g.mem);
+  drawChart($('gpuChart'), [{ values: hist.map(h => h.gpu.util || 0), color: css('--gpu') }], { max: 100, fmt: v => v + '%' });
+
+  // Disk
+  $('diskRead').textContent = fmtRate(latest.disk.read);
+  $('diskWrite').textContent = fmtRate(latest.disk.write);
+  const dMax = niceMax(Math.max(...hist.slice(-WINDOW).map(h => Math.max(h.disk.read, h.disk.write))));
+  drawChart($('diskChart'), [
+    { values: hist.map(h => h.disk.read), color: css('--read') },
+    { values: hist.map(h => h.disk.write), color: css('--write') },
+  ], { max: dMax, fmt: v => fmtBytes(v, 0) });
+  $('diskTotal').textContent = 'peak ' + fmtRate(Math.max(...hist.slice(-WINDOW).map(h => h.disk.read + h.disk.write)));
+  const sp = latest.space;
+  $('space').textContent = `${fmtBytes(sp.used, 0)} used · ${fmtBytes(sp.free, 0)} free`;
+  $('spaceBar').style.width = (100 * sp.used / sp.total) + '%';
+
+  // Network
+  $('netRx').textContent = fmtRate(latest.net.rx);
+  $('netTx').textContent = fmtRate(latest.net.tx);
+  const nMax = niceMax(Math.max(...hist.slice(-WINDOW).map(h => Math.max(h.net.rx, h.net.tx))));
+  drawChart($('netChart'), [
+    { values: hist.map(h => h.net.rx), color: css('--rx') },
+    { values: hist.map(h => h.net.tx), color: css('--tx') },
+  ], { max: nMax, fmt: v => fmtBytes(v, 0) });
+  $('netTotal').textContent = 'peak ' + fmtRate(Math.max(...hist.slice(-WINDOW).map(h => h.net.rx + h.net.tx)));
+
+  // Processes
+  const pc = latest.procs.by_cpu, pm = latest.procs.by_mem;
+  $('pcpu').innerHTML = procRows(pc, 'cpu', pc[0] && pc[0].cpu);
+  $('pmem').innerHTML = procRows(pm, 'mem', pm[0] && pm[0].mem);
+}
+
+let latestData = null;
+async function poll(first) {
+  try {
+    const r = await fetch('/api/stats' + (first ? '?history=1' : ''), { cache: 'no-store' });
+    const d = await r.json();
+    if (first) {
+      info = d.info;
+      $('host').textContent = info.host;
+      $('model').textContent = `${info.model} · ${info.chip} · ${info.os} · ${fmtBytes(info.mem_total, 0)} RAM`;
+      $('coreInfo').innerHTML = `<span style="color:var(--dim)">${info.perflevels.map(l => l.cores + ' ' + l.name).join(' + ')} cores</span>`;
+      setupCores(info.cores);
+      hist = d.history || [];
+      lastT = hist.length ? hist[hist.length - 1].t : 0;
+    }
+    const L = d.latest;
+    if (L && L.t && L.t !== lastT) {
+      hist.push(L); lastT = L.t;
+      if (hist.length > WINDOW) hist = hist.slice(-WINDOW);
+    }
+    latestData = L;
+    render(L);
+    fails = 0; $('live').classList.remove('off'); $('status').textContent = 'live';
+  } catch (e) {
+    if (++fails > 1) { $('live').classList.add('off'); $('status').textContent = 'disconnected'; }
+  }
+}
+(async () => { await poll(true); setInterval(() => poll(false), 1000); })();
+window.addEventListener('resize', () => render(latestData));
+</script>
+</body>
+</html>
